@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>THE LAST SIGNAL</title>
+<style>
+:root{--yellow:#ffd400;--red:#ff4b4b;--ink:#070b10;--panel:#111923;--muted:#9eabb8}
+*{box-sizing:border-box}body{margin:0;background:#05080d;color:#eef4f8;font-family:Arial,Helvetica,sans-serif;min-height:100vh;display:grid;place-items:center}
+#shell{width:min(100%,980px);padding:14px}header{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:0 0 10px}
+h1{font-size:clamp(20px,4vw,32px);letter-spacing:3px;margin:0;color:#fff}h1 span{color:var(--yellow)}#status{font-size:12px;color:var(--muted);text-align:right}
+#gamebox{position:relative;border:1px solid #34404c;background:#0b121a;box-shadow:0 18px 70px #000;border-radius:12px;overflow:hidden}
+canvas{display:block;width:100%;height:auto;image-rendering:pixelated;background:#101923}
+.overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:linear-gradient(120deg,rgba(2,5,9,.94),rgba(5,12,20,.82));padding:22px;text-align:center}
+.card{max-width:600px}.eyebrow{color:var(--yellow);font-weight:bold;letter-spacing:4px;font-size:12px}
+h2{font-size:clamp(32px,7vw,62px);line-height:.98;letter-spacing:2px;margin:12px 0}.card p{color:#c2ccd5;line-height:1.55}
+button{border:0;background:var(--yellow);color:#090d12;font-weight:800;padding:13px 22px;border-radius:6px;cursor:pointer;margin:6px;font-size:14px;letter-spacing:1px}button.secondary{background:#253342;color:white;border:1px solid #506171}
+#hud{display:flex;flex-wrap:wrap;gap:8px;padding:10px;background:#0d151e;border-top:1px solid #2a3744;font-size:13px}
+.pill{padding:7px 10px;border:1px solid #2b3946;border-radius:5px;color:#d5dfe7}.pill b{color:var(--yellow)}
+#message{flex:1;min-width:180px;color:#b7c4cf}
+#controls{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:10px;color:#8795a2;font-size:12px}
+#mobile{display:none;gap:5px;align-items:center}.pad{display:grid;grid-template-columns:repeat(3,38px);grid-template-rows:repeat(2,34px);gap:3px}.pad button{padding:0;margin:0;background:#1b2936;color:#fff;border:1px solid #405161}
+@media(max-width:600px){#mobile{display:flex}#controls .desktop{display:none}}
+</style>
+</head>
+<body>
+<div id="shell">
+<header><h1>THE LAST <span>SIGNAL</span></h1><div id="status">ASTRA 6.3 GAME BUILDERS CHALLENGE<br>ORIGINAL BROWSER GAME</div></header>
+<div id="gamebox">
+<canvas id="game" width="900" height="520" aria-label="The Last Signal game"></canvas>
+<div class="overlay" id="start">
+ <div class="card"><div class="eyebrow">A SHORT SURVIVAL MYSTERY</div><h2>THE LAST<br><span style="color:#ffd400">SIGNAL</span></h2>
+ <p>2042. An underground research facility has gone silent. You are Alex, its last engineer. Find the access card, restore the power, and reach the control room before the signal disappears.</p>
+ <p><b>Objective:</b> Collect the keycard → activate the generator → reach the control room.</p>
+ <button id="startBtn">START MISSION</button><p style="font-size:11px">Move: WASD / Arrow keys · Interact: E · Mobile: use directional pad</p></div>
+</div>
+<div class="overlay" id="ending" style="display:none"><div class="card"><div class="eyebrow" id="endEyebrow">MISSION COMPLETE</div><h2 id="endTitle">THE SIGNAL LIVES</h2><p id="endText"></p><button id="againBtn">PLAY AGAIN</button></div></div>
+<div id="hud"><div class="pill">HEALTH: <b id="health">100%</b></div><div class="pill">KEYCARD: <b id="key">MISSING</b></div><div class="pill">POWER: <b id="power">OFF</b></div><div class="pill">TIME: <b id="time">00:00</b></div><div id="message">Find the access card in the east lab.</div></div>
+</div>
+<div id="controls"><div class="desktop">WASD / Arrow keys to move · E to interact · Avoid the roaming security drone.</div>
+<div id="mobile"><div class="pad"><span></span><button data-key="ArrowUp">▲</button><span></span><button data-key="ArrowLeft">◀</button><button data-key="ArrowDown">▼</button><button data-key="ArrowRight">▶</button></div><button class="secondary" id="interact">INTERACT</button></div>
+</div>
+</div>
+<script>
+const c=document.getElementById('game'),ctx=c.getContext('2d');
+const $=id=>document.getElementById(id);
+const keys={};let state='menu',player={x:90,y:260,r:13,hp:100},card=false,power=false,seconds=0,last=0,drone={x:500,y:260,dir:1},toast='Find the access card in the east lab.',invuln=0;
+const walls=[{x:0,y:0,w:900,h:18},{x:0,y:502,w:900,h:18},{x:0,y:0,w:18,h:520},{x:882,y:0,w:18,h:520},{x:245,y:18,w:18,h:170},{x:245,y:330,w:18,h:172},{x:475,y:18,w:18,h:145},{x:475,y:355,w:18,h:147},{x:690,y:18,w:18,h:170},{x:690,y:330,w:18,h:172}];
+const keySpot={x:365,y:95},gen={x:585,y:420},door={x:810,y:260};
+function msg(t){toast=t;$('message').textContent=t}
+function reset(){player={x:90,y:260,r:13,hp:100};card=power=false;seconds=0;drone={x:500,y:260,dir:1};invuln=0;msg('Find the access card in the east lab.');$('health').textContent='100%';$('key').textContent='MISSING';$('power').textContent='OFF';$('time').textContent='00:00'}
+function start(){reset();state='play';$('start').style.display='none';$('ending').style.display='none';last=performance.now();requestAnimationFrame(loop)}
+function finish(saved){state='end';$('ending').style.display='flex';$('endEyebrow').textContent=saved?'TRANSMISSION RESTORED':'FACILITY DESTROYED';$('endTitle').textContent=saved?'THE SIGNAL LIVES':'SILENCE RETURNS';$('endText').textContent=saved?'You reached the control room and sent the final distress signal. Rescue teams have your coordinates. The last signal was not the end.':'You shut down the unstable core. The facility is silent, and its secrets are buried. You survived — but no one knows what happened here.'}
+function near(a,b,d=32){return Math.hypot(a.x-b.x,a.y-b.y)<d}
+function interact(){if(state!=='play')return;if(!card&&near(player,keySpot,38)){card=true;$('key').textContent='FOUND';msg('Access card collected. Restore power at the generator.')}
+else if(card&&!power&&near(player,gen,42)){power=true;$('power').textContent='ON';msg('Power restored. The control room door is now active.')}
+else if(near(player,door,48)){if(power){msg('Control room reached. Choose the fate of the facility.');$('ending').style.display='flex';$('endEyebrow').textContent='FINAL DECISION';$('endTitle').textContent='WHAT WILL YOU DO?';$('endText').textContent='The unstable energy core is failing. Send the distress signal and save the research, or destroy the core to prevent a catastrophe.';$('ending').querySelector('.card').innerHTML='<div class="eyebrow">FINAL DECISION</div><h2>CHOOSE THE<br><span style="color:#ffd400">FUTURE</span></h2><p>The unstable energy core is failing. What will you do?</p><button id="saveBtn">SEND THE SIGNAL</button><button class="secondary" id="destroyBtn">DESTROY THE CORE</button>';$('saveBtn').onclick=()=>finish(true);$('destroyBtn').onclick=()=>finish(false)}
+else msg('The control room is locked. Restore power first.')}
+else msg('Nothing to interact with here.')}
+function blocked(x,y){return walls.some(w=>x+player.r>w.x&&x-player.r<w.x+w.w&&y+player.r>w.y&&y-player.r<w.y+w.h)}
+function draw(){ctx.clearRect(0,0,900,520);ctx.fillStyle='#101b25';ctx.fillRect(0,0,900,520);
+ // floor grid
+ ctx.strokeStyle='rgba(100,130,150,.09)';ctx.lineWidth=1;for(let x=18;x<900;x+=40){ctx.beginPath();ctx.moveTo(x,18);ctx.lineTo(x,502);ctx.stroke()}for(let y=18;y<520;y+=40){ctx.beginPath();ctx.moveTo(18,y);ctx.lineTo(882,y);ctx.stroke()}
+ // rooms
+ ctx.fillStyle='#172733';ctx.fillRect(30,35,190,450);ctx.fillRect(280,35,170,450);ctx.fillRect(510,35,160,450);ctx.fillRect(725,35,145,450);
+ ctx.fillStyle='#71818e';ctx.font='bold 14px Arial';ctx.fillText('ENTRY',80,55);ctx.fillText('EAST LAB',325,55);ctx.fillText('POWER',555,55);ctx.fillText('CONTROL',755,55);
+ walls.forEach(w=>{ctx.fillStyle='#344552';ctx.fillRect(w.x,w.y,w.w,w.h);ctx.strokeStyle='#637582';ctx.strokeRect(w.x,w.y,w.w,w.h)});
+ // props
+ if(!card){ctx.fillStyle='#ffd400';ctx.fillRect(keySpot.x-9,keySpot.y-7,18,14);ctx.fillStyle='#fff1a1';ctx.fillText('KEYCARD',keySpot.x-34,keySpot.y-18)}
+ ctx.fillStyle=power?'#4be08a':'#ffb23f';ctx.fillRect(gen.x-18,gen.y-22,36,44);ctx.fillStyle='#071018';ctx.fillRect(gen.x-10,gen.y-13,20,26);ctx.fillStyle='#dbe8ef';ctx.font='11px Arial';ctx.fillText('GENERATOR',gen.x-37,gen.y+35);
+ ctx.fillStyle=power?'#4be08a':'#8b3b3b';ctx.fillRect(door.x-10,door.y-42,20,84);ctx.fillStyle='#fff';ctx.fillText('EXIT',door.x-13,door.y-52);
+ // drone
+ ctx.fillStyle='#ff4b4b';ctx.beginPath();ctx.arc(drone.x,drone.y,15,0,Math.PI*2);ctx.fill();ctx.fillStyle='#fff';ctx.fillRect(drone.x-6,drone.y-3,12,5);
+ // player flashlight cone
+ let grad=ctx.createRadialGradient(player.x,player.y,10,player.x,player.y,135);grad.addColorStop(0,'rgba(255,235,150,.16)');grad.addColorStop(1,'rgba(255,235,150,0)');ctx.fillStyle=grad;ctx.beginPath();ctx.arc(player.x,player.y,135,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle='#e8f0f5';ctx.beginPath();ctx.arc(player.x,player.y,player.r,0,Math.PI*2);ctx.fill();ctx.fillStyle='#ffd400';ctx.fillRect(player.x-5,player.y-18,10,5);
+ // vignette
+ let v=ctx.createRadialGradient(450,260,150,450,260,540);v.addColorStop(0,'rgba(0,0,0,0)');v.addColorStop(1,'rgba(0,0,0,.58)');ctx.fillStyle=v;ctx.fillRect(0,0,900,520);
+}
+function loop(now){if(state!=='play')return;let dt=Math.min((now-last)/1000,.04);last=now;seconds+=dt;if(invuln>0)invuln-=dt;
+ let dx=0,dy=0;if(keys.ArrowLeft||keys.a)dx--;if(keys.ArrowRight||keys.d)dx++;if(keys.ArrowUp||keys.w)dy--;if(keys.ArrowDown||keys.s)dy++;let len=Math.hypot(dx,dy)||1;dx=dx/len*155*dt;dy=dy/len*155*dt;
+ if(!blocked(player.x+dx,player.y))player.x+=dx;if(!blocked(player.x,player.y+dy))player.y+=dy;
+ drone.x+=drone.dir*75*dt;if(drone.x>625)drone.dir=-1;if(drone.x<510)drone.dir=1;
+ if(Math.hypot(player.x-drone.x,player.y-drone.y)<27&&invuln<=0){player.hp-=10;invuln=1.1;$('health').textContent=player.hp+'%';msg('Security drone detected you! Keep moving.');if(player.hp<=0){finish(false);$('endEyebrow').textContent='MISSION FAILED';$('endTitle').textContent='SIGNAL LOST';$('endText').textContent='The security drone stopped you before you reached the control room. Try again.'}}
+ $('time').textContent=String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(Math.floor(seconds%60)).padStart(2,'0');draw();requestAnimationFrame(loop)}
+window.addEventListener('keydown',e=>{keys[e.key]=true;if(e.key.toLowerCase()==='e')interact();if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key))e.preventDefault()});
+window.addEventListener('keyup',e=>keys[e.key]=false);
+document.querySelectorAll('[data-key]').forEach(b=>{let k=b.dataset.key;b.addEventListener('pointerdown',e=>{e.preventDefault();keys[k]=true});['pointerup','pointerleave','pointercancel'].forEach(ev=>b.addEventListener(ev,()=>keys[k]=false))});
+$('startBtn').onclick=start;$('againBtn').onclick=start;$('interact').onclick=interact;
+draw();
+</script>
+</body></html>
